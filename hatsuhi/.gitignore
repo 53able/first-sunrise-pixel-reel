@@ -1,0 +1,8 @@
+photo.jpg
+__pycache__/
+.venv/
+art/
+plan.json
+plan-textless.json
+.omc/
+out/
