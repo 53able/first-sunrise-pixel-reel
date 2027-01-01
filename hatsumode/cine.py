@@ -17,7 +17,7 @@ import wave
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from wet_pixels import Drawing, Exposure, godot, stage
+from wet_pixels import godot, stage
 
 import art
 
