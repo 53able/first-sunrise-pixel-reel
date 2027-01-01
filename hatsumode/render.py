@@ -4,19 +4,14 @@
 使い方: WET_PIXELS_GODOT=<Godot 4.8 stable の実行ファイル> uv run python render.py
 """
 
-import json
-import math
-import shutil
-import subprocess
-import sys
-import wave
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from wet_pixels import godot, stage
+from wet_pixels import godot
 
 import art
+import common
 
 ROOT = Path(__file__).resolve().parent
 BUILD, OUT = ROOT / "build", ROOT / "out"
@@ -176,13 +171,8 @@ def capture_times():
 
 
 def shoot(plan):
-    project, shots = BUILD / "stage", BUILD / "shots"
-    shutil.rmtree(BUILD, ignore_errors=True)
-    BUILD.mkdir()
-    stage.create(ROOT / "plan.json", project)
-    for name in ("director.gd", "director.tscn"):
-        shutil.copy(ROOT / name, project / name)
-    (project / "timeline.json").write_text(json.dumps(TIMELINE | {"snowy": sorted(art.SNOWY)}))
+    files = [ROOT / name for name in ("director.gd", "director.tscn", "common.gd")]
+    project, shots = common.prepare_stage(BUILD, files, TIMELINE), BUILD / "shots"
     times = [round((t + OFFSET) * 1000) + view * 100000 for t, views in plan for view in range(views)]
     result = godot.capture(project, shots, scene="director.tscn", times=times, import_first=True)
     files = iter(shots / row["file"] for row in result["shots"])
@@ -195,17 +185,8 @@ def shoot(plan):
 # ------------------------------------------------------------ 音
 def soundtrack(path):
     """鐘と、灯りがともる音。すべて合成(素材なし)。"""
-    rate = 48000
-    out = np.zeros(rate * SECONDS)
-
-    def tone(at, freq, decay, gain, partials):
-        n = np.arange(int(rate * min(SECONDS, decay * 5))) / rate
-        wave_ = sum(a * np.sin(2 * math.pi * freq * m * n) * np.exp(-n / (decay / (1 + 0.35 * j)))
-                    for j, (m, a) in enumerate(partials))
-        wave_ *= np.minimum(1, n / 0.004)
-        start = int(at * rate)
-        idx = (start + np.arange(len(n))) % len(out)  # ループの継ぎ目を越える余韻は冒頭へ
-        np.add.at(out, idx, wave_ * gain)
+    track = common.Track(SECONDS)
+    tone = track.tone
 
     bell = ((1, 1), (2.01, 0.6), (2.76, 0.35), (4.1, 0.2), (0.5, 0.5))
     pluck = ((1, 1), (2, 0.35), (3, 0.15))
@@ -218,12 +199,7 @@ def soundtrack(path):
         tone(6.4, f, 1.8, 0.07, bell)
     for at, f in ((REVEAL[0], 880), (NORMALS_AT, 988), (LIGHT_AT, 1318.5)):
         tone(at, f, 0.4, 0.08, pluck)
-    out = np.clip(out / max(1e-9, np.abs(out).max()) * 0.6, -1, 1)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes((out * 32767).astype("<i2").tobytes())
+    track.save(path, 0.6)
 
 
 # ------------------------------------------------------------ 書き出し
@@ -240,20 +216,13 @@ def poster(img):
     return mat.resize((width * ZOOM, rows * ZOOM), Image.NEAREST)
 
 
-def ffmpeg(*args, **kw):
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)], check=True, **kw)
-
-
 def main():
     art.main()
     plan = capture_times()
     frames = shoot(plan)
     OUT.mkdir(exist_ok=True)
     master = BUILD / "master.mkv"
-    enc = subprocess.Popen(
-        ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-         "-s", f"{art.W}x{art.H}", "-r", str(FPS), "-i", "-", "-c:v", "ffv1", str(master)],
-        stdin=subprocess.PIPE)
+    enc = common.open_master(master, (art.W, art.H), FPS)
 
     def frame(i):
         shots = [Image.open(p).convert("RGB") for p in frames[i]]
@@ -264,22 +233,14 @@ def main():
         img = frame(i)
         if i >= total - seam:
             k = (i - (total - seam) + 1) / (seam + 1)
-            img = Image.blend(img, frame(i - total) if i - total in frames else img, k)
+            img = Image.blend(img, frame(i - total), k)
         enc.stdin.write(img.tobytes())
-    enc.stdin.close()
-    if enc.wait():
-        sys.exit("ffmpeg failed")
+    common.close_master(enc)
 
     soundtrack(BUILD / "sound.wav")
-    up = f"scale={art.W * ZOOM}:{art.H * ZOOM}:flags=neighbor"
-    ffmpeg("-i", master, "-i", BUILD / "sound.wav",
-           "-vf", up + ":out_color_matrix=bt709:out_range=tv,format=yuv420p,"
-                  "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
-           "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-c:a", "aac", "-b:a", "160k",
-           "-shortest", "-movflags", "+faststart", OUT / "hatsumode2027.mp4")
-    ffmpeg("-i", master, "-vf",
-           "fps=10,scale=540:960:flags=neighbor,split[a][b];[a]palettegen=max_colors=128[p];"
-           "[b][p]paletteuse=dither=none", "-loop", "0", OUT / "hatsumode2027.gif")
+    common.encode_mp4(master, BUILD / "sound.wav", OUT / "hatsumode2027.mp4", crf=16,
+                      scale=f"{art.W * ZOOM}:{art.H * ZOOM}:flags=neighbor:")
+    common.encode_gif(master, OUT / "hatsumode2027.gif", "fps=10,scale=540:960:flags=neighbor", 128)
     still = frame(round(1.2 * FPS)).resize((art.W * ZOOM, art.H * ZOOM), Image.NEAREST)
     still.save(OUT / "hatsumode2027.png")
     poster(frame(round(1.2 * FPS))).save(OUT / "hatsumode2027-3x4.png")

@@ -195,7 +195,7 @@ def snow_cels(L, name, tiles=(TILE, GTILE), awning=None, rows=None):
 
 
 # ------------------------------------------------------------ 建物
-PAGODA = []  # (name, layer, lift)
+PAGODA = []  # (name, lift)
 
 
 def pagoda():
@@ -232,7 +232,7 @@ def pagoda():
             L.dot(cx, 1, "#fff6dd")
             L.dot(cx, 2, GOLD)
         snow_cels(L, f"pagoda{i}")
-        PAGODA.append((f"pagoda{i}", L, 0 if i == 0 else base + step * (i - 1)))
+        PAGODA.append((f"pagoda{i}", 0 if i == 0 else base + step * (i - 1)))
 
 
 def hozomon():
@@ -517,6 +517,10 @@ def person(d, x, y, coat, step, facing=1, hat=False, phone=False):
         d.rectangle((x + 3 * facing, y - 13 + bob, x + 3 * facing + 1, y - 11 + bob), fill=rgba(COOL))
 
 
+# 人波の (縦の幅, 乱数の種)。cine.py も同じ値で人の立ち位置を決める
+CROWDS = {"crowd-back": (52, 5), "crowd-front": (54, 9), "crowd-side": (52, 21)}
+
+
 def crowd(name, count, band, seed, clear=()):
     """まとまった人波。4コマで足踏みしながら少し進む。"""
     r = random.Random(seed)
@@ -549,77 +553,85 @@ def walker(name, coat, hat=False):
 
 
 # ------------------------------------------------------------ 背景と地面
-def sky():
-    """遠景の夜空と街。全体が自分の色で光る(distant + emission)。"""
-    im = Image.new("RGBA", (W, HORIZON))
-    stops = [(5, 7, 24), (9, 13, 40), (15, 22, 58), (26, 36, 82), (48, 52, 100)]
+def night_sky(w, horizon, stops, gamma, stars, star_bottom, moon, highrises, tower):
+    """夜空と遠景の街。highrises は (左端, 上端, 幅)、tower は (左端, 上端, 筋交いを始める y)。"""
     bayer = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
-    yy, xx = np.mgrid[0:HORIZON, 0:W]
-    pos = np.clip(yy / HORIZON, 0, 1) ** 1.4 * (len(stops) - 1)
+    yy, xx = np.mgrid[0:horizon, 0:w]
+    pos = np.clip(yy / horizon, 0, 1) ** gamma * (len(stops) - 1)
     idx = np.clip(np.floor(pos + bayer[yy % 4, xx % 4]).astype(int), 0, len(stops) - 1)
-    arr = np.dstack([np.array(stops, np.uint8)[idx], np.full((HORIZON, W), 255, np.uint8)])
-    im = Image.fromarray(arr)
+    im = Image.fromarray(np.array(stops, np.uint8)[idx]).convert("RGBA")
     d = ImageDraw.Draw(im)
     r = random.Random(2027)
-    for _ in range(150):
-        x, y = r.randrange(W), r.randrange(0, 240)
+    for _ in range(stars):
+        x, y = r.randrange(w), r.randrange(0, star_bottom)
         c = r.choice(((255, 255, 255), (170, 190, 240), (255, 230, 200), (110, 130, 190)))
         d.point((x, y), fill=c)
         if r.random() < 0.05:
             d.point([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], fill=(120, 140, 200))
-    d.ellipse((312, 44, 330, 62), fill=(255, 246, 214))            # 細い月
-    d.ellipse((307, 40, 325, 58), fill=stops[1])
+    moon(d)
     x = -6
-    while x < W:                                                   # 遠くのビル
+    while x < w:                                                   # 遠くのビル
         bw, bh = r.randrange(16, 40), r.randrange(30, 92)
-        d.rectangle((x, HORIZON - bh, x + bw, HORIZON), fill=(13, 17, 42))
-        d.line([(x, HORIZON - bh), (x + bw, HORIZON - bh)], fill=(52, 62, 110))
-        for wy in range(HORIZON - bh + 5, HORIZON - 6, 7):
+        d.rectangle((x, horizon - bh, x + bw, horizon), fill=(13, 17, 42))
+        d.line([(x, horizon - bh), (x + bw, horizon - bh)], fill=(52, 62, 110))
+        for wy in range(horizon - bh + 5, horizon - 6, 7):
             for wx in range(x + 3, x + bw - 2, 5):
                 if r.random() < 0.22:
                     d.rectangle((wx, wy, wx + 1, wy + 2), fill=r.choice(((255, 214, 140), (170, 210, 255))))
         x += bw + r.randrange(0, 5)
-    d.rectangle((3, 168, 24, HORIZON), fill=(17, 21, 48))          # 左の高層ビル
-    for wy in range(174, HORIZON, 6):
-        for wx in (6, 11, 16, 20):
-            if r.random() < 0.45:
-                d.point([(wx, wy), (wx + 1, wy)], fill=(255, 220, 150))
-    for y in range(206, HORIZON, 6):                                # 遊園地の塔
-        d.line([(132, y), (138, y + 6)], fill=(110, 60, 90))
-        d.line([(138, y), (132, y + 6)], fill=(110, 60, 90))
-    d.line([(132, 204), (132, HORIZON)], fill=(150, 70, 100))
-    d.line([(138, 204), (138, HORIZON)], fill=(150, 70, 100))
-    d.rectangle((130, 199, 134, 204), fill=(90, 150, 255))
-    d.rectangle((136, 199, 140, 204), fill=(255, 70, 80))
-    im.save(ART / "sky.png")
+    for left, top, width in highrises:                             # 高層ビル
+        d.rectangle((left, top, left + width, horizon), fill=(17, 21, 48))
+        for wy in range(top + 6, horizon, 6):
+            for wx in (3, 8, 13, 17):
+                if r.random() < 0.45:
+                    d.point([(left + wx, wy), (left + wx + 1, wy)], fill=(255, 220, 150))
+    tx, ty, cross = tower                                          # 遊園地の塔
+    for y in range(cross, horizon, 6):
+        d.line([(tx, y), (tx + 6, y + 6)], fill=(110, 60, 90))
+        d.line([(tx + 6, y), (tx, y + 6)], fill=(110, 60, 90))
+    d.line([(tx, ty), (tx, horizon)], fill=(150, 70, 100))
+    d.line([(tx + 6, ty), (tx + 6, horizon)], fill=(150, 70, 100))
+    d.rectangle((tx - 2, ty - 5, tx + 2, ty), fill=(90, 150, 255))
+    d.rectangle((tx + 4, ty - 5, tx + 8, ty), fill=(255, 70, 80))
+    return im
 
 
-def ground():
-    """濡れた石畳。中央は門へ向かう参道。"""
-    h = H - HORIZON
-    im = Image.new("RGBA", (W, h), rgba("#5b5862"))
+def sky():
+    """遠景の夜空と街。全体が自分の色で光る(distant + emission)。"""
+    stops = [(5, 7, 24), (9, 13, 40), (15, 22, 58), (26, 36, 82), (48, 52, 100)]
+
+    def moon(d):                                                   # 細い月
+        d.ellipse((312, 44, 330, 62), fill=(255, 246, 214))
+        d.ellipse((307, 40, 325, 58), fill=stops[1])
+
+    night_sky(W, HORIZON, stops, 1.4, 150, 240, moon, ((3, 168, 21),), (132, 204, 206)).save(ART / "sky.png")
+
+
+def ground(w=W, h=H - HORIZON, ox=0, path_right=200, name="ground"):
+    """濡れた石畳。中央は門へ向かう参道。広い舞台では ox だけ右へずらし、参道の右端を変える。"""
+    im = Image.new("RGBA", (w, h), rgba("#5b5862"))
     d = ImageDraw.Draw(im)
     r = random.Random(11)
     y = 0
     while y < h:
         rh = 3 + y // 45
         x = -r.randrange(10)
-        while x < W:
+        while x < w:
             bw = r.randrange(7, 14) + y // 30
-            path = 128 - y * 0.14 < x + bw / 2 < 200 + y * 0.14
+            path = 128 - y * 0.14 < x + bw / 2 - ox < path_right + y * 0.14
             c = r.choice(("#8f877f", "#9a9188", "#847d77")) if path else r.choice(("#5b5862", "#63606a", "#545260"))
             d.rectangle((x, y, x + bw - 2, y + rh - 2), fill=rgba(c))
             d.line([(x, y + rh - 1), (x + bw - 1, y + rh - 1)], fill=rgba("#3a3844"))
             x += bw
         y += rh
-    im.save(ART / "ground.png")
+    im.save(ART / f"{name}.png")
     # 反射の強さ(B)。門前は弱めて提灯の映り込みが塊に見えないようにし、手前の屋台前は強く濡らす
-    response = np.zeros((h, W, 3), np.uint8)
+    response = np.zeros((h, w, 3), np.uint8)
     response[..., 0] = 120
     ramp = np.clip((np.arange(h) + HORIZON - 500) / 70, 0, 1)
     behind = np.clip((np.arange(h) + HORIZON - 440) / 30, 0, 1)    # 建物の裏側は映り込みを消す
     response[..., 2] = (30 * behind + 225 * ramp)[:, None]
-    Image.fromarray(response).save(ART / "ground-r.png")
+    Image.fromarray(response).save(ART / f"{name}-r.png")
 
 
 # ------------------------------------------------------------ 配置
@@ -643,7 +655,7 @@ def plan():
     paper = {**EMIT, PAPER: [0.1, 0.55, 0], PAPER_D: [0.1, 0.35, 0], "#f1d9a0": [0.1, 0.55, 0]}
     windy = {"signed": True, "phases": 4}
     actors = [actor("hondo", (300, 396))]
-    actors += [actor(name, (62, 422), lift=lift, casts=False, offset_ms=0) for name, _, lift in PAGODA]
+    actors += [actor(name, (62, 422), lift=lift, casts=False, offset_ms=0) for name, lift in PAGODA]
     gate_x, gate_y = 182, 464
     actors += [
         actor("gate-base", (gate_x, gate_y)),
@@ -723,14 +735,16 @@ def main():
     sheep()
     tree("tree-pine", 62, 96, "pine", 3)
     tree("tree-bare", 92, 104, "bare", 8)
-    crowd("crowd-back", 58, 52, 5, clear=((0, 20),))
-    crowd("crowd-front", 26, 54, 9, clear=((100, 190), (270, 360)))
-    crowd("crowd-side", 30, 52, 21, clear=((0, 312),))       # 門の右に集まる人
+    crowd("crowd-back", 58, *CROWDS["crowd-back"], clear=((0, 20),))
+    crowd("crowd-front", 26, *CROWDS["crowd-front"], clear=((100, 190), (270, 360)))
+    crowd("crowd-side", 30, *CROWDS["crowd-side"], clear=((0, 312),))       # 門の右に集まる人
     walker("walker-a", "#8a3b2c", hat=True)
     walker("walker-b", "#3d4a6e")
     walker("walker-c", "#d8cfc0", hat=True)
     walker("walker-d", "#31473a")
-    (ROOT / "plan.json").write_text(json.dumps(plan(), ensure_ascii=False, indent=1))
+    spec = plan()
+    (ROOT / "plan.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1))
+    return spec
 
 
 if __name__ == "__main__":

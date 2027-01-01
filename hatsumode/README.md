@@ -95,4 +95,5 @@ WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python 
 
 - `art.py`: 全レイヤー(絵と法線)と `plan.json` を生成する
 - `director.gd`: 点灯、天候、積雪、歩行者を毎コマ操作する
-- `render.py`: 時間割、撮影、題字、種明かしの合成、音、エンコード
+- `render.py`: 時間割、撮影、題字、種明かしの合成、音
+- `common.py` / `common.gd`: 2 つの版が共に使う撮影の準備、音の合成、書き出し、雪と歩行者の処理

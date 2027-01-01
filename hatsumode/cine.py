@@ -10,16 +10,15 @@ art.py が描くレイヤーを広い舞台に置き直し、cine.gd が透視�
 import json
 import math
 import random
-import shutil
-import subprocess
 import sys
-import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from wet_pixels import godot, stage
+from wet_pixels import godot
 
 import art
+import common
 
 ROOT, ART = art.ROOT, art.ART
 BUILD, OUT = ROOT / "build", ROOT / "out"
@@ -34,82 +33,23 @@ SHEEP_AT = (72, 600)                  # 元の構図での羊の足元。冒頭�
 PERIOD = SECONDS - (FREEZE[1] - FREEZE[0])
 WHIP = (8.75, 9.15)                   # この間は 1 コマを複数時刻の平均にして流す
 SUBFRAMES = 7
+CHOCHIN_ON, PATH_ON = 2.5, 4.4        # 大提灯に火が入る時刻と、参道の灯りがつく時刻
 
 
 # ------------------------------------------------------------ 舞台を広げる
 def wide_sky():
     stops = [(5, 7, 24), (7, 10, 32), (11, 16, 48), (18, 27, 66), (30, 40, 88), (50, 54, 104)]
-    bayer = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + 0.5) / 16
-    yy, xx = np.mgrid[0:HORIZON, 0:WIDE_W]
-    pos = np.clip(yy / HORIZON, 0, 1) ** 1.6 * (len(stops) - 1)
-    idx = np.clip(np.floor(pos + bayer[yy % 4, xx % 4]).astype(int), 0, len(stops) - 1)
-    im = Image.fromarray(np.array(stops, np.uint8)[idx]).convert("RGBA")
-    d = ImageDraw.Draw(im)
-    r = random.Random(2027)
-    for _ in range(520):
-        x, y = r.randrange(WIDE_W), r.randrange(0, HORIZON - 90)
-        c = r.choice(((255, 255, 255), (170, 190, 240), (255, 230, 200), (110, 130, 190)))
-        d.point((x, y), fill=c)
-        if r.random() < 0.05:
-            d.point([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], fill=(120, 140, 200))
-    mx, my = 392, 150                                              # 三日月
-    for radius, col in ((27, (14, 20, 50)), (21, (20, 28, 62)), (16, (30, 40, 78))):
-        d.ellipse((mx - radius, my - radius, mx + radius, my + radius), fill=col)
-    d.ellipse((mx - 12, my - 12, mx + 12, my + 12), fill=(255, 246, 214))
-    d.ellipse((mx - 18, my - 16, mx + 5, my + 7), fill=(30, 40, 78))
-    x = -6
-    while x < WIDE_W:
-        bw, bh = r.randrange(16, 40), r.randrange(30, 92)
-        d.rectangle((x, HORIZON - bh, x + bw, HORIZON), fill=(13, 17, 42))
-        d.line([(x, HORIZON - bh), (x + bw, HORIZON - bh)], fill=(52, 62, 110))
-        for wy in range(HORIZON - bh + 5, HORIZON - 6, 7):
-            for wx in range(x + 3, x + bw - 2, 5):
-                if r.random() < 0.22:
-                    d.rectangle((wx, wy, wx + 1, wy + 2), fill=r.choice(((255, 214, 140), (170, 210, 255))))
-        x += bw + r.randrange(0, 5)
-    for left, top in ((OX + 3, 168 + OY), (622, 150 + OY)):         # 高層ビル
-        d.rectangle((left, top, left + 22, HORIZON), fill=(17, 21, 48))
-        for wy in range(top + 6, HORIZON, 6):
-            for wx in (3, 8, 13, 17):
-                if r.random() < 0.45:
-                    d.point([(left + wx, wy), (left + wx + 1, wy)], fill=(255, 220, 150))
-    tx, ty = OX + 132, 204 + OY                                     # 遊園地の塔
-    for y in range(ty, HORIZON, 6):
-        d.line([(tx, y), (tx + 6, y + 6)], fill=(110, 60, 90))
-        d.line([(tx + 6, y), (tx, y + 6)], fill=(110, 60, 90))
-    d.line([(tx, ty), (tx, HORIZON)], fill=(150, 70, 100))
-    d.line([(tx + 6, ty), (tx + 6, HORIZON)], fill=(150, 70, 100))
-    d.rectangle((tx - 2, ty - 5, tx + 2, ty), fill=(90, 150, 255))
-    d.rectangle((tx + 4, ty - 5, tx + 8, ty), fill=(255, 70, 80))
-    im.save(ART / "wide-sky.png")
 
+    def moon(d):                                                   # 三日月
+        mx, my = 392, 150
+        for radius, col in ((27, (14, 20, 50)), (21, (20, 28, 62)), (16, (30, 40, 78))):
+            d.ellipse((mx - radius, my - radius, mx + radius, my + radius), fill=col)
+        d.ellipse((mx - 12, my - 12, mx + 12, my + 12), fill=(255, 246, 214))
+        d.ellipse((mx - 18, my - 16, mx + 5, my + 7), fill=(30, 40, 78))
 
-def wide_ground():
-    h = WIDE_H - HORIZON
-    im = Image.new("RGBA", (WIDE_W, h), art.rgba("#5b5862"))
-    d = ImageDraw.Draw(im)
-    r = random.Random(11)
-    y = 0
-    while y < h:
-        rh = 3 + y // 45
-        x = -r.randrange(10)
-        while x < WIDE_W:
-            bw = r.randrange(7, 14) + y // 30
-            mid = x + bw / 2 - OX
-            path = 128 - y * 0.14 < mid < 236 + y * 0.14
-            c = r.choice(("#8f877f", "#9a9188", "#847d77")) if path else r.choice(("#5b5862", "#63606a", "#545260"))
-            d.rectangle((x, y, x + bw - 2, y + rh - 2), fill=art.rgba(c))
-            d.line([(x, y + rh - 1), (x + bw - 1, y + rh - 1)], fill=art.rgba("#3a3844"))
-            x += bw
-        y += rh
-    im.save(ART / "wide-ground.png")
-    response = np.zeros((h, WIDE_W, 3), np.uint8)
-    response[..., 0] = 120
-    screen = np.arange(h) + HORIZON - OY
-    behind = np.clip((screen - 440) / 30, 0, 1)
-    ramp = np.clip((screen - 500) / 70, 0, 1)
-    response[..., 2] = (30 * behind + 225 * ramp)[:, None]
-    Image.fromarray(response).save(ART / "wide-ground-r.png")
+    highrises = ((OX + 3, 168 + OY, 22), (622, 150 + OY, 22))
+    tower = (OX + 132, 204 + OY, 204 + OY)
+    art.night_sky(WIDE_W, HORIZON, stops, 1.6, 520, HORIZON - 90, moon, highrises, tower).save(ART / "wide-sky.png")
 
 
 def wings(name, height, seed, houses):
@@ -171,11 +111,11 @@ def eye(d, x, y, blink):
         d.point((x, y), fill=(255, 255, 255, 255))
 
 
-# 人波。名前: (人数, 縦の幅, 乱数の種, 置かない横の範囲)
+# 人波。名前: (人数, 置かない横の範囲)。縦の幅と乱数の種は art.CROWDS
 CROWDS = {
-    "crowd-back": (58, 52, 5, ((0, 20),)),
-    "crowd-front": (10, 54, 9, ((0, 196), (268, 360))),
-    "crowd-side": (18, 52, 21, ((0, 288),)),
+    "crowd-back": (58, ((0, 20),)),
+    "crowd-front": (10, ((0, 196), (268, 360))),
+    "crowd-side": (18, ((0, 288),)),
 }
 
 
@@ -183,7 +123,8 @@ def walking_crowd(anchors):
     """行き来する人波。素材の面にまとめると低い視点で後ろの人が宙に浮くので、
     一人ずつ接地点を持たせて演出側で立てる。[x, 接地の y, 歩く幅, 位相] の一覧を返す。"""
     walkers, looks = [], []
-    for name, (count, band, seed, clear) in CROWDS.items():
+    for name, (count, clear) in CROWDS.items():
+        band, seed = art.CROWDS[name]
         r = random.Random(seed)
         left, top = anchors[name][0] - art.W // 2, anchors[name][1] - band
         placed = 0
@@ -264,14 +205,13 @@ def sheep_cels():
 
 
 def wide_plan():
-    art.main()
+    plan = art.main()
     wide_sky()
-    wide_ground()
+    art.ground(WIDE_W, WIDE_H - HORIZON, OX, 236, "wide-ground")
     wings("wings-back", 72, 31, 3)
     wings("wings-front", 60, 57, 1)
     sheep_cels()
     crane_sheet()
-    plan = json.loads((ROOT / "plan.json").read_text())
     plan["size"], plan["horizon"] = [WIDE_W, WIDE_H], HORIZON
     plan["backdrop"]["source"] = "art/wide-sky.png"
     plan["ground"] = {"source": "art/wide-ground.png", "response": "art/wide-ground-r.png",
@@ -297,10 +237,6 @@ def wide_plan():
     ]
     TIMELINE["crowd"] = walking_crowd({a["name"]: a["at"] for a in plan["actors"] if a["name"] in CROWDS})
     plan["actors"] = [a for a in plan["actors"] if a["name"] not in CROWDS]
-    for event in TIMELINE["ignition"]:
-        event["surfaces"] = [n for n in event["surfaces"] if n not in CROWDS]
-        if event.get("lamps") == ["path"]:
-            TIMELINE["crowd_on"] = event["at"]
     (ROOT / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1))
 
 
@@ -345,18 +281,20 @@ TIMELINE = {
     "offset": [OX, OY],
     "camera": CAMERA,
     "cover": [[0.0, 0.12], [3.0, 0.16], [PERIOD - 3.5, 0.62], [PERIOD, 0.62]],
+    "crowd_on": PATH_ON,
+    # note は灯りがつくときに鳴らす音の高さ
     "ignition": [
-        {"at": 2.5, "lamps": ["chochin"], "surfaces": ["chochin"], "flicker": True},
-        {"at": 3.05, "surfaces": ["side-lanterns"]},
-        {"at": 3.45, "lamps": ["gate"], "surfaces": ["gate-base", "gate-roof1"]},
-        {"at": 3.85, "surfaces": ["gate-upper", "gate-roof2"]},
-        {"at": 4.4, "lamps": ["path"], "surfaces": ["walker-a", "walker-b", "walker-c", "walker-d",
-                                                    "crowd-back", "crowd-side", "crowd-front", "sheep"]},
-        {"at": 4.75, "lamps": ["cool"], "surfaces": ["stall-a", "nobori", "tree-pine"]},
-        {"at": 5.0, "lamps": ["warm"], "surfaces": ["stall-b", "stall-c"]},
-        {"at": 5.25, "lamps": ["left"], "surfaces": ["annex", "pavilion", "tree-bare"]},
-        {"at": 5.55, "lamps": ["hondo"], "surfaces": ["hondo"]},
-        {"at": 5.85, "surfaces": ["wings-back", "wings-front"]},
+        {"at": CHOCHIN_ON, "lamps": ["chochin"], "surfaces": ["chochin"], "flicker": True},
+        {"at": 3.05, "surfaces": ["side-lanterns"], "note": 293.66},
+        {"at": 3.45, "lamps": ["gate"], "surfaces": ["gate-base", "gate-roof1"], "note": 329.63},
+        {"at": 3.85, "surfaces": ["gate-upper", "gate-roof2"], "note": 392},
+        {"at": PATH_ON, "lamps": ["path"], "note": 440,
+         "surfaces": ["walker-a", "walker-b", "walker-c", "walker-d", "sheep"]},
+        {"at": 4.75, "lamps": ["cool"], "surfaces": ["stall-a", "nobori", "tree-pine"], "note": 523.25},
+        {"at": 5.0, "lamps": ["warm"], "surfaces": ["stall-b", "stall-c"], "note": 587.33},
+        {"at": 5.25, "lamps": ["left"], "surfaces": ["annex", "pavilion", "tree-bare"], "note": 659.25},
+        {"at": 5.55, "lamps": ["hondo"], "surfaces": ["hondo"], "note": 783.99},
+        {"at": 5.85, "surfaces": ["wings-back", "wings-front"], "note": 880},
         {"at": PAGODA_ON[0], "lamps": ["pagoda"], "surfaces": ["pagoda0"]},
         *({"at": at, "surfaces": [f"pagoda{i}"]} for i, at in enumerate(PAGODA_ON) if i),
     ],
@@ -370,20 +308,13 @@ TIMELINE = {
 
 
 # ------------------------------------------------------------ 撮影
-def shoot(times_ms, folder="shots"):
+def shoot(times_ms):
     """times_ms(昇順)を分割して撮る。各回は世界の時計を 0 から早送りするので結果は同じ。"""
-    project = BUILD / "stage"
-    shutil.rmtree(BUILD, ignore_errors=True)
-    BUILD.mkdir()
-    stage.create(ROOT / "plan.json", project)
-    for name in ("cine.gd", "cine.tscn"):
-        shutil.copy(ROOT / name, project / name)
-    for name in ("cranes.png", "crowd.png"):
-        shutil.copy(ART / name, project / name)
-    (project / "timeline.json").write_text(json.dumps(TIMELINE | {"snowy": sorted(art.SNOWY)}))
+    files = [ROOT / name for name in ("cine.gd", "cine.tscn", "common.gd")]
+    project = common.prepare_stage(BUILD, files + [ART / "cranes.png", ART / "crowd.png"], TIMELINE)
     paths = []
     for n in range(0, len(times_ms), 80):
-        shots = BUILD / f"{folder}{n // 80}"
+        shots = BUILD / f"shots{n // 80}"
         result = godot.capture(project, shots, scene="cine.tscn", times=times_ms[n:n + 80], size=VIEW,
                                import_first=n == 0)
         paths += [shots / row["file"] for row in result["shots"]]
@@ -422,19 +353,9 @@ def frame_times():
 # ------------------------------------------------------------ 音
 def soundtrack(path):
     """鐘、灯りの音、風を切る音、時間停止の余韻。すべて合成。番組時刻で作って最後にずらす。"""
-    rate = 48000
-    out = np.zeros(rate * SECONDS)
+    track = common.Track(SECONDS)
+    rate, add, tone = track.rate, track.add, track.tone
     rng = np.random.default_rng(2027)
-
-    def add(at, sig, gain):
-        idx = (int(at * rate) + np.arange(len(sig))) % len(out)
-        np.add.at(out, idx, sig * gain)
-
-    def tone(at, freq, decay, gain, partials, attack=0.004):
-        n = np.arange(int(rate * min(SECONDS, decay * 5))) / rate
-        sig = sum(a * np.sin(2 * math.pi * freq * m * n) * np.exp(-n / (decay / (1 + 0.35 * j)))
-                  for j, (m, a) in enumerate(partials))
-        add(at, sig * np.minimum(1, n / attack), gain)
 
     def noise(at, length, gain, smooth, shape):
         x = np.linspace(0, 1, int(length * rate))
@@ -445,11 +366,11 @@ def soundtrack(path):
     pluck = ((1, 1), (2, 0.35), (3, 0.15))
     tone(0.15, 98, 3.2, 0.24, bell)                                 # 除夜の鐘
     noise(0.4, 1.9, 0.16, 120, lambda x: np.sin(math.pi * x) ** 2)  # ティルトの風
-    noise(2.5, 0.35, 0.35, 40, lambda x: np.exp(-x * 7))            # 火が入る
-    tone(2.5, 146.8, 0.9, 0.16, pluck, 0.02)
-    notes = (293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880)
-    for event, freq in zip(TIMELINE["ignition"][1:10], notes):
-        tone(event["at"], freq, 0.6, 0.085, pluck)
+    noise(CHOCHIN_ON, 0.35, 0.35, 40, lambda x: np.exp(-x * 7))     # 火が入る
+    tone(CHOCHIN_ON, 146.8, 0.9, 0.16, pluck, 0.02)
+    for event in TIMELINE["ignition"]:
+        if "note" in event:
+            tone(event["at"], event["note"], 0.6, 0.085, pluck)
     for at, freq in zip(PAGODA_ON, (659.25, 783.99, 880, 1046.5, 1318.5)):
         tone(at, freq, 0.7, 0.10, pluck)
     noise(8.65, 0.6, 0.9, 14, lambda x: np.sin(math.pi * x) ** 4)   # ホイップパン
@@ -460,24 +381,15 @@ def soundtrack(path):
         tone(14.4, f, 1.6, 0.05, bell)
     for at in (17.3, 17.42):                                        # 鈴
         tone(at, 2093, 0.35, 0.06, ((1, 1), (1.34, 0.6), (2.1, 0.3)))
-    wind = np.convolve(rng.standard_normal(len(out)), np.ones(220) / 220, "same")
-    wind *= 0.6 + 0.4 * np.sin(2 * math.pi * 2 * np.arange(len(out)) / len(out))
+    wind = np.convolve(rng.standard_normal(len(track.out)), np.ones(220) / 220, "same")
+    wind *= 0.6 + 0.4 * np.sin(2 * math.pi * 2 * np.arange(len(wind)) / len(wind))
     wind[int(FREEZE[0] * rate):int(FREEZE[1] * rate)] *= 0.08       # 停止中は静寂
-    out += np.convolve(wind, np.ones(48) / 48, "same") * 0.09
-    out = np.roll(out, int(START * rate))
-    out = np.clip(out / max(1e-9, np.abs(out).max()) * 0.7, -1, 1)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes((out * 32767).astype("<i2").tobytes())
+    track.out += np.convolve(wind, np.ones(48) / 48, "same") * 0.09
+    track.out = np.roll(track.out, int(START * rate))
+    track.save(path, 0.7)
 
 
 # ------------------------------------------------------------ 書き出し
-def ffmpeg(*args):
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)], check=True)
-
-
 def stills(seconds):
     wide_plan()
     paths = shoot([round(u * 1000) for u in seconds])
@@ -497,10 +409,7 @@ def main():
     rendered = [[next(paths) for _ in group] for group in frames]
     OUT.mkdir(exist_ok=True)
     master = BUILD / "master.mkv"
-    enc = subprocess.Popen(
-        ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-         "-s", f"{VIEW[0]}x{VIEW[1]}", "-r", str(FPS), "-i", "-", "-c:v", "ffv1", str(master)],
-        stdin=subprocess.PIPE)
+    enc = common.open_master(master, VIEW, FPS)
 
     def frame(u_index):
         group = rendered[u_index % len(rendered)]
@@ -512,21 +421,16 @@ def main():
         return finish(img)
 
     shift = round(START * FPS)
-    for i in range(SECONDS * FPS):
-        enc.stdin.write(frame(i - shift).tobytes())
-    enc.stdin.close()
-    if enc.wait():
-        sys.exit("ffmpeg failed")
+    order = [i - shift for i in range(SECONDS * FPS)]
+    with ThreadPoolExecutor() as pool:
+        for n in range(0, len(order), 8):  # 仕上げは並行し、書き込みは順番どおり。抱える画像は 8 枚まで
+            for img in pool.map(frame, order[n:n + 8]):
+                enc.stdin.write(img.tobytes())
+    common.close_master(enc)
 
     soundtrack(BUILD / "sound.wav")
-    ffmpeg("-i", master, "-i", BUILD / "sound.wav",
-           "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
-                  "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
-           "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-c:a", "aac", "-b:a", "160k",
-           "-shortest", "-movflags", "+faststart", OUT / "hatsumode2027-cine.mp4")
-    ffmpeg("-i", master, "-vf",
-           "fps=8,scale=360:640:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];"
-           "[b][p]paletteuse=dither=none", "-loop", "0", OUT / "hatsumode2027-cine.gif")
+    common.encode_mp4(master, BUILD / "sound.wav", OUT / "hatsumode2027-cine.mp4", crf=18)
+    common.encode_gif(master, OUT / "hatsumode2027-cine.gif", "fps=8,scale=360:640:flags=lanczos", 96)
     frame(-shift).save(OUT / "hatsumode2027-cine.png")
     print(f"{OUT} を更新しました")
 

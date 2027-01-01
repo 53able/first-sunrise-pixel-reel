@@ -4,6 +4,7 @@ extends Node3D
 
 const VIEWS := ["lit", "paint", "normals"]
 const STEP := 1.0 / 60.0
+const Common := preload("res://common.gd")
 
 var stage: Node3D
 var cue: Dictionary
@@ -36,15 +37,6 @@ func wet_pixels_seek(ms: int) -> void:
 	stage.advance(0.0)
 
 
-func _curve(points: Array, t: float) -> float:
-	var previous: Array = points[0]
-	for point: Array in points:
-		if t < point[0]:
-			return lerpf(previous[1], point[1], clampf((t - previous[0]) / maxf(0.001, point[0] - previous[0]), 0.0, 1.0))
-		previous = point
-	return previous[1]
-
-
 func _direct(t: float) -> void:
 	var off: bool = t >= cue.blackout[0] and t < cue.blackout[1]
 	if off and not dark:
@@ -53,11 +45,9 @@ func _direct(t: float) -> void:
 
 	var weather := {}
 	for channel: String in cue.weather:
-		weather[channel] = _curve(cue.weather[channel], t)
+		weather[channel] = Common.curve(cue.weather[channel], t)
 	stage.set_weather(weather)
-	var level := clampi(int(floor(float(weather.cover) * 7.0)), 0, 4)
-	for id: String in cue.snowy:
-		stage.play_actor(id, "s%d" % level)
+	Common.snow_cels(stage, cue.snowy, weather.cover)
 
 	# 点灯。消灯前と点灯後は全点灯。
 	var lit := {}
@@ -78,8 +68,4 @@ func _direct(t: float) -> void:
 	stage.set_surface_light("backdrop", 0.55 if off and t < cue.sky_back else 1.0)
 
 	var walked := fposmod(t - float(cue.blackout[0]), float(cue.seconds))  # 暗転で巻き戻す
-	for w: Dictionary in cue.walkers:
-		var x: float = w.from[0] + w.speed[0] * walked
-		var y: float = w.from[1] + w.speed[1] * walked
-		stage.flip_actor(w.name, w.speed[0] < 0)
-		stage.place_actor(w.name, Vector2i(roundi(x), roundi(y)), 0)
+	Common.walk(stage, cue.walkers, walked)

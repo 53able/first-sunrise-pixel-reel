@@ -6,6 +6,7 @@ extends Node3D
 const S := 0.4472135955
 const C := 0.894427191
 const STEP := 1.0 / 60.0
+const Common := preload("res://common.gd")
 
 var stage: Node3D
 var cam: Camera3D
@@ -60,26 +61,11 @@ func _sim(u: float) -> float:
 	return u if u < a else (a if u < b else u - (b - a))
 
 
-func _curve(points: Array, t: float) -> float:
-	var previous: Array = points[0]
-	for point: Array in points:
-		if t < point[0]:
-			return lerpf(previous[1], point[1], clampf((t - previous[0]) / maxf(0.001, point[0] - previous[0]), 0.0, 1.0))
-		previous = point
-	return previous[1]
-
-
 func _world(sim: float) -> void:
-	var cover := _curve(cue.cover, sim)
+	var cover := Common.curve(cue.cover, sim)
 	stage.set_weather({"cover": cover, "snow": 0.0, "wind": 0.28, "wet": 1.0, "mist": 0.05})
-	var level := clampi(int(floor(cover * 7.0)), 0, 4)
-	for id: String in cue.snowy:
-		stage.play_actor(id, "s%d" % level)
-	for w: Dictionary in cue.walkers:
-		var x: float = w.from[0] + w.speed[0] * sim
-		var y: float = w.from[1] + w.speed[1] * sim
-		stage.flip_actor(w.name, w.speed[0] < 0)
-		stage.place_actor(w.name, Vector2i(roundi(x), roundi(y)), 0)
+	Common.snow_cels(stage, cue.snowy, cover)
+	Common.walk(stage, cue.walkers, sim)
 
 
 func _lights(u: float) -> void:
@@ -126,14 +112,11 @@ func _camera(u: float) -> void:
 		"in": k = k * k
 		"out": k = 1.0 - (1.0 - k) * (1.0 - k)
 		"ease": k = k * k * (3.0 - 2.0 * k)
-	var v := []
-	for n in range(1, 8):
-		v.append(lerpf(a[n], b[n], k))
 	var height := exp(lerpf(log(a[4]), log(b[4]), k))
 	var dist := exp(lerpf(log(a[7]), log(b[7]), k))
-	var yaw := deg_to_rad(v[4])
-	var pitch := deg_to_rad(v[5])
-	var target := Vector3(v[0], v[2] / C, v[1] / S)
+	var yaw := deg_to_rad(lerpf(a[5], b[5], k))
+	var pitch := deg_to_rad(lerpf(a[6], b[6], k))
+	var target := Vector3(lerpf(a[1], b[1], k), lerpf(a[3], b[3], k) / C, lerpf(a[2], b[2], k) / S)
 	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
 	cam.fov = rad_to_deg(2.0 * atan(height * 0.5 / dist))
