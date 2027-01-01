@@ -1,7 +1,40 @@
 # 初詣 2027 浅草寺の夜(ピクセルアート)
 
-浅草寺の夜景(宝蔵門、五重塔、本堂、屋台)を 描いたドット絵の縦型動画。版は 2 つある。
+浅草寺の夜景(宝蔵門、五重塔、本堂、屋台)を描いたドット絵の縦型動画。
 [Wet Pixels](https://github.com/DeadInternetStudios/wet-pixels) v0.2.0-alpha.1 と Godot 4.8 で描画。画像生成モデルは不使用。
+
+| 版 | 実行するファイル | 長さ | 内容 |
+|---|---|---|---|
+| カメラワーク版 | `cine.py` | 20 秒のループ | 文字なし。カメラの動きで見せる |
+| 題字あり版 | `render.py` | 14 秒のループ | 題字と、絵 → 法線 → 光の種明かし |
+
+## 再生成
+
+必要なもの: macOS(ヒラギノ)、[uv](https://docs.astral.sh/uv/)、ffmpeg、Godot 4.8 stable。
+このフォルダで実行する。
+
+```sh
+export WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot
+uv run --locked python cine.py      # カメラワーク版
+uv run --locked python render.py    # 題字あり版
+# カメラワーク版の構図確認: 番組時刻(暗い夜空からの秒)を並べる → build/stills.png
+uv run --locked python cine.py --stills 2.7 9.0
+```
+
+- 2 つの版は `plan.json`、`art/`、`build/` を共有する。同時に実行しない。
+- どの実行も `build/` を作り直す。`--stills` でも、直前の書き出しの中間ファイルは消える。`out/` は消えない。
+- カメラワーク版の書き出しは、数分から 10 分ほどかかる(環境による)。
+
+## ファイル構成
+
+| ファイル | 役割 |
+|---|---|
+| `art.py` | 全レイヤー(絵と法線)と `plan.json` を生成する。2 つの版が使う |
+| `cine.py` / `cine.gd` / `cine.tscn` | カメラワーク版。舞台の拡張、時間割、撮影、仕上げ、音 / 毎コマの演出とカメラ |
+| `render.py` / `director.gd` / `director.tscn` | 題字あり版。時間割、撮影、題字と種明かしの合成、音 / 毎コマの演出 |
+| `common.py` / `common.gd` | 2 つの版が共に使う撮影の準備、音の合成、書き出し、雪と歩行者の処理 |
+
+`plan.json`、`art/`、`build/`、`out/` は生成物で、git では管理しない。
 
 ## カメラワーク版(`cine.py`、文字なし)
 
@@ -27,11 +60,6 @@ Wet Pixels のステージは平行投影だが、照明はワールド座標で
 
 出力: `out/hatsumode2027-cine.mp4`、`-cine.png`(冒頭の静止画)、`-cine.gif`(360×640、8fps、無音)。
 
-```sh
-WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python cine.py
-# 構図確認だけ: 末尾に --stills 2.7 9.0 のように番組時刻 (暗い夜空からの秒) を付ける → build/stills.png
-```
-
 投稿文案:
 
 > 初詣の夜、羊が空を見上げたら。
@@ -39,9 +67,9 @@ WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python 
 > ※雪は演出です。
 > #pixelart #ドット絵 #初詣 #浅草寺 #謹賀新年
 
-以下は、題字と種明かしが入った最初の版(`render.py`、14 秒)の説明。「投稿前の注意」は両方の版に当てはまる。
+## 題字あり版(`render.py`)
 
-## 出力(`out/`、git 管理外。`render.py` が生成する)
+### 出力(`out/`)
 
 | ファイル | 内容 | 用途 |
 |---|---|---|
@@ -50,7 +78,7 @@ WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python 
 | `hatsumode2027-3x4.png` | 静止画 3:4(左右に額縁を足し、塔の先端から手前の屋台まで収録) | 画像投稿 |
 | `hatsumode2027.gif` | 540×960、10fps、無音 | 動画を貼れない場所 |
 
-## 構成(秒)
+### 構成(秒)
 
 | 時間 | 内容 |
 |---|---|
@@ -60,15 +88,7 @@ WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python 
 | 8.6–13.2 | 種明かし。絵だけ → 法線 → 光あり を斜めの境界で切り替え |
 | 13.2–14.0 | 題字に戻り冒頭へつなぐ |
 
-## Wet Pixels で使った機能
-
-ランプ 8 灯(うち 1 灯は揺れる大提灯の socket に追従)、建物の法線マップ、発光する色の指定、2 回反射、
-濡れた石畳の映り込み(反射の強さは場所ごとに指定)、降雪と霧、足跡が残る地面、風で動く木の葉、
-布(幟の drape と濡れ)、clips(屋根の積雪 5 段階)、実行時 API(点灯順、天候、歩行者の移動、表示切替)。
-
-使っていないもの: 1 ファイル版の対話ビューア(Godot の Web テンプレートが必要)、drift、drip、ranks、ramp light。
-
-## 投稿文案
+### 投稿文案
 
 > 2027年の初詣を、ドット絵で。
 > 灯りがひとつずつ点いて、雪が積もる浅草寺の夜です。
@@ -77,23 +97,25 @@ WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python 
 > ※雪は演出です。
 > #pixelart #ドット絵 #初詣 #浅草寺 #謹賀新年
 
+## Wet Pixels で使った機能
+
+ランプ 8 灯(うち 1 灯は揺れる大提灯の socket に追従)、建物の法線マップ、発光する色の指定、2 回反射、
+濡れた石畳の映り込み(反射の強さは場所ごとに指定)、降雪と霧、足跡が残る地面、風で動く木の葉、
+布(幟の drape と濡れ)、clips(屋根の積雪 5 段階)、実行時 API(点灯順、天候、歩行者の移動、表示切替)。
+
+カメラワーク版で異なる点: 大提灯の光の芯を消し、舞台を 720×1000 に広げる。点灯順、天候、歩行者の移動には
+同じ実行時 API を使うが、表示切替は使わない。人波と鶴は Wet Pixels を通さずに描く。
+
+使っていないもの: 1 ファイル版の対話ビューア(Godot の Web テンプレートが必要)、drift、drip、ranks、ramp light。
+
 ## 投稿前の注意
+
+両方の版に当てはまる。
 
 - 構図は、元日の夜の浅草寺を映した画面録画を参考にした。画素の転写や自動変換はしていないが、参考元の映像は含めない。
   元映像の配信者や撮影者の利用条件は未確認。
-- 雪、羊、人の配置、建物の大きさと位置関係は演出で、実際の景色とは異なる。
-- 縦型動画は上下が UI やキャプションに隠れることがある。題字は上端から約 330px 下に置いている。
-  羊と手前の屋台は下端寄り(y≈1700 以降)にあり、リールでは隠れる可能性がある。実機では未確認。
-
-## 再生成
-
-必要なもの: macOS(ヒラギノ)、[uv](https://docs.astral.sh/uv/)、ffmpeg、Godot 4.8 stable。
-
-```sh
-WET_PIXELS_GODOT=/path/to/Godot.app/Contents/MacOS/Godot uv run --locked python render.py
-```
-
-- `art.py`: 全レイヤー(絵と法線)と `plan.json` を生成する
-- `director.gd`: 点灯、天候、積雪、歩行者を毎コマ操作する
-- `render.py`: 時間割、撮影、題字、種明かしの合成、音
-- `common.py` / `common.gd`: 2 つの版が共に使う撮影の準備、音の合成、書き出し、雪と歩行者の処理
+- 雪、羊、鶴、人の配置、建物の大きさと位置関係は演出で、実際の景色とは異なる。
+- 音と等速での通し再生、スマートフォン実機での表示、SNS の再圧縮後の画質は未確認。公開前に確認する。
+- 縦型動画は上下が UI やキャプションに隠れることがある。羊と手前の屋台は下端寄りにあり、リールでは隠れる可能性がある。
+- 題字あり版の題字は、上端から約 330px 下に置いている。
+- カメラワーク版の音量は平均 -24 dB で、小さく聞こえる可能性がある。GIF は約 12MB あるため、投稿先の上限を確認する。

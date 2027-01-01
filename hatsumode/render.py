@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""絵を描き、Wet Pixels と Godot で 12 秒ループを撮影して、SNS 向けの動画と静止画を書き出す。
+"""絵を描き、Wet Pixels と Godot で 14 秒ループを撮影して、SNS 向けの動画と静止画を書き出す。
 
 使い方: WET_PIXELS_GODOT=<Godot 4.8 stable の実行ファイル> uv run python render.py
 """
