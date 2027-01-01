@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+art/
+plan.json
+build/
+.omc/
+out/
