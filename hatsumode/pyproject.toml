@@ -1,0 +1,12 @@
+[project]
+name = "hatsumode"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.6,<3",
+    "pillow>=13,<14",
+    "wet-pixels",
+]
+
+[tool.uv.sources]
+wet-pixels = { git = "https://github.com/DeadInternetStudios/wet-pixels", tag = "v0.2.0-alpha.1" }
