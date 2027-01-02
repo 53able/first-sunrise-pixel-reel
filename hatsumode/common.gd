@@ -1,4 +1,4 @@
-## director.gd と cine.gd が共に使う処理。
+## 雪と歩行者の処理。
 
 
 static func curve(points: Array, t: float) -> float:

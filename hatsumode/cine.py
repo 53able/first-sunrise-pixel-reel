@@ -111,22 +111,21 @@ def eye(d, x, y, blink):
         d.point((x, y), fill=(255, 255, 255, 255))
 
 
-# 人波。名前: (人数, 置かない横の範囲)。縦の幅と乱数の種は art.CROWDS
+# 人波。名前: (人数, 置かない横の範囲, 元の構図での足元の y, 縦の幅, 乱数の種)
 CROWDS = {
-    "crowd-back": (58, ((0, 20),)),
-    "crowd-front": (10, ((0, 196), (268, 360))),
-    "crowd-side": (18, ((0, 288),)),
+    "crowd-back": (58, ((0, 20),), 512, 52, 5),
+    "crowd-front": (10, ((0, 196), (268, 360)), 600, 54, 9),
+    "crowd-side": (18, ((0, 288),), 474, 52, 21),
 }
 
 
-def walking_crowd(anchors):
+def walking_crowd():
     """行き来する人波。素材の面にまとめると低い視点で後ろの人が宙に浮くので、
     一人ずつ接地点を持たせて演出側で立てる。[x, 接地の y, 歩く幅, 位相] の一覧を返す。"""
     walkers, looks = [], []
-    for name, (count, clear) in CROWDS.items():
-        band, seed = art.CROWDS[name]
+    for count, clear, feet, band, seed in CROWDS.values():
         r = random.Random(seed)
-        left, top = anchors[name][0] - art.W // 2, anchors[name][1] - band
+        left, top = OX, feet + OY - band
         placed = 0
         while placed < count:
             x, y = r.randrange(20, art.W - 20), r.randrange(20, band)
@@ -217,26 +216,18 @@ def wide_plan():
     plan["ground"] = {"source": "art/wide-ground.png", "response": "art/wide-ground-r.png",
                       "material": [0.55, 0.0, 1.0]}
     plan["interaction"]["area"] = [14 + OX, 486 + OY, 296, 108]
-    for item in plan["actors"] + [l for l in plan["lights"] if "at" in l]:
+    for item in [a for a in plan["actors"] if "at" in a] + [l for l in plan["lights"] if "at" in l]:
         item["at"] = [item["at"][0] + OX, item["at"][1] + OY]
-    for a in plan["actors"]:
-        if a["name"] == "sheep":
-            a.pop("source")
-            a.update(initial="idle", material=[0.1, 0.24, 0.3], clips={
-                k: {"source": f"art/sheep-{k}.png", "cell": [48, 40], "count": 4, "ms": 500, "pivot": [24, 39]}
-                for k in ("idle", "up")})
-            a["at"] = [SHEEP_AT[0] + OX, SHEEP_AT[1] + OY]
-        elif a["name"] == "stall-c":
-            a["at"] = [a["at"][0] + 20, a["at"][1]]    # 羊にかからない位置まで右へ
-    for lamp in plan["lights"]:
-        if lamp["name"] == "chochin":
-            lamp["glow"] = 0.0          # 光の芯が「町」の字に重ならないようにする
+    sheep = next(a for a in plan["actors"] if a["name"] == "sheep")
+    sheep.update(at=[SHEEP_AT[0] + OX, SHEEP_AT[1] + OY], material=[0.1, 0.24, 0.3], inks=art.EMIT,
+                 initial="idle", clips={
+                     k: {"source": f"art/sheep-{k}.png", "cell": [48, 40], "count": 4, "ms": 500, "pivot": [24, 39]}
+                     for k in ("idle", "up")})
     plan["actors"] += [
         art.actor("wings-back", (360, 420 + OY), material=(0.1, 0.0, 0.4)),
         art.actor("wings-front", (360, 556 + OY), material=(0.1, 0.0, 0.4)),
     ]
-    TIMELINE["crowd"] = walking_crowd({a["name"]: a["at"] for a in plan["actors"] if a["name"] in CROWDS})
-    plan["actors"] = [a for a in plan["actors"] if a["name"] not in CROWDS]
+    TIMELINE["crowd"] = walking_crowd()
     (ROOT / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1))
 
 
