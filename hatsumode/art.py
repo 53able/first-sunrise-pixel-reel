@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
-"""初詣の夜の浅草寺を、Wet Pixels 用のレイヤー(絵と法線)と plan.json として描く。
+"""初詣の夜の浅草寺を、Wet Pixels 用のレイヤー(絵と法線)と plan の基本形として描く。
 
 絵は照明を焼き込まない平らな色で描く。夜の明るさはすべて Wet Pixels のランプと発光が決める。
+座標は 360×640 の元の構図。舞台の拡張(空、地面、羊、人波)と plan.json の書き出しは cine.py が行う。
 """
 
-import json
 import math
 import random
 import shutil
@@ -16,7 +15,7 @@ from wet_pixels import Drawing, Exposure, wind
 
 ROOT = Path(__file__).resolve().parent
 ART = ROOT / "art"
-W, H, HORIZON = 360, 640, 330
+W, HORIZON = 360, 330
 FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W7.ttc"
 
 # 色
@@ -425,34 +424,6 @@ def noren():
     L.save("nobori")
 
 
-def sheep():
-    """2027 は未年。手前の隅で灯籠の番をする羊。"""
-    doc = Drawing(40, 28, count=4, ms=600, pivot=(20, 27))
-    for i in range(4):
-        im = Image.new("RGBA", (40, 28))
-        d = ImageDraw.Draw(im)
-        bob = 1 if i in (1, 2) else 0
-        for x in (13, 18, 26, 31):
-            d.rectangle((x, 20, x + 1, 27), fill=rgba(INK))
-        puffs = ((15, 13, 6), (21, 10, 7), (28, 11, 6), (32, 15, 5), (25, 16, 7), (17, 17, 5))
-        for x, y, r in puffs:
-            d.ellipse((x - r - 1, y - r - 1 + bob, x + r + 1, y + r + 1 + bob), fill=rgba(INK))
-        for x, y, r in puffs:
-            d.ellipse((x - r, y - r + bob, x + r, y + r + bob), fill=rgba("#fff1dc"))
-        d.ellipse((3, 8 + bob, 14, 22 + bob), fill=rgba(INK))
-        d.ellipse((4, 9 + bob, 13, 21 + bob), fill=rgba("#8a6370"))
-        d.ellipse((5, 5 + bob, 13, 12 + bob), fill=rgba("#fff1dc"), outline=rgba(INK))
-        d.arc((10, 9 + bob, 18, 17 + bob), 180, 90, fill=rgba(GOLD), width=2)
-        if i != 3:
-            d.rectangle((6, 14 + bob, 7, 15 + bob), fill=rgba(INK))
-        else:
-            d.line([(6, 15 + bob), (8, 15 + bob)], fill=rgba(INK))
-        d.point((5, 18 + bob), fill=rgba("#ef8f8f"))
-        doc.layer("ink").images[i].paste(im)
-        doc.frames[i] = Exposure(ms=600)
-    doc.save(ART / "sheep")
-
-
 # ------------------------------------------------------------ 木
 def tree(name, w, h, kind, seed):
     """幹は固定し、葉の塊を別レイヤーにして風で丸ごと動かす(wind.clusters)。"""
@@ -517,30 +488,6 @@ def person(d, x, y, coat, step, facing=1, hat=False, phone=False):
         d.rectangle((x + 3 * facing, y - 13 + bob, x + 3 * facing + 1, y - 11 + bob), fill=rgba(COOL))
 
 
-# 人波の (縦の幅, 乱数の種)。cine.py も同じ値で人の立ち位置を決める
-CROWDS = {"crowd-back": (52, 5), "crowd-front": (54, 9), "crowd-side": (52, 21)}
-
-
-def crowd(name, count, band, seed, clear=()):
-    """まとまった人波。4コマで足踏みしながら少し進む。"""
-    r = random.Random(seed)
-    people = []
-    while len(people) < count:
-        x, y = r.randrange(6, W - 6), r.randrange(20, band)
-        if any(a <= x <= b for a, b in clear):
-            continue
-        people.append((x, y, r.choice(COATS), r.randrange(4), r.choice((-1, 1)),
-                       r.random() < 0.14, r.random() < 0.1))
-    people.sort(key=lambda p: p[1])
-    doc = Drawing(W, band, count=4, ms=220, pivot=(W // 2, band))
-    for i in range(4):
-        d = ImageDraw.Draw(doc.layer("ink").images[i])
-        for x, y, coat, ph, facing, hat, phone in people:
-            person(d, x + facing * ((i + ph) % 4 // 2), y, coat, (i + ph) % 4, facing, hat, phone)
-        doc.frames[i] = Exposure(ms=220)
-    doc.save(ART / name)
-
-
 def walker(name, coat, hat=False):
     """雪に足跡を残す人。接地している足だけに contact を付ける。"""
     doc = Drawing(12, 19, count=4, ms=150, pivot=(6, 19))
@@ -596,19 +543,8 @@ def night_sky(w, horizon, stops, gamma, stars, star_bottom, moon, highrises, tow
     return im
 
 
-def sky():
-    """遠景の夜空と街。全体が自分の色で光る(distant + emission)。"""
-    stops = [(5, 7, 24), (9, 13, 40), (15, 22, 58), (26, 36, 82), (48, 52, 100)]
-
-    def moon(d):                                                   # 細い月
-        d.ellipse((312, 44, 330, 62), fill=(255, 246, 214))
-        d.ellipse((307, 40, 325, 58), fill=stops[1])
-
-    night_sky(W, HORIZON, stops, 1.4, 150, 240, moon, ((3, 168, 21),), (132, 204, 206)).save(ART / "sky.png")
-
-
-def ground(w=W, h=H - HORIZON, ox=0, path_right=200, name="ground"):
-    """濡れた石畳。中央は門へ向かう参道。広い舞台では ox だけ右へずらし、参道の右端を変える。"""
+def ground(w, h, ox, path_right, name):
+    """濡れた石畳。中央は門へ向かう参道。ox は参道を右へずらす量。"""
     im = Image.new("RGBA", (w, h), rgba("#5b5862"))
     d = ImageDraw.Draw(im)
     r = random.Random(11)
@@ -664,17 +600,14 @@ def plan():
         actor("gate-roof2", (gate_x, gate_y + 1), lift=146),
         {**actor("side-lanterns", (gate_x - 1, gate_y + 5), lift=20), "inks": paper},
         {**actor("chochin", (gate_x, gate_y + 7), drawing=True, lift=10), "inks": paper},
-        actor("crowd-side", (180, 474), drawing=True, material=(0.1, 0.0, 0.5)),
         actor("annex", (36, 478)),
         actor("pavilion", (306, 496)),
         actor("tree-pine", (350, 530), drawing=True, wind=windy),
-        actor("crowd-back", (180, 512), drawing=True, material=(0.1, 0.0, 0.5)),
         actor("stall-a", (306, 546)),
         actor("stall-b", (230, 580)),
         actor("nobori", (316, 592), lift=51, pivot=[50, 1], drape={"pin": 3, "reach": 3, "response_ms": 150}, fabric=True),
-        actor("crowd-front", (180, 600), drawing=True, material=(0.1, 0.0, 0.5)),
-        actor("stall-c", (142, 622)),
-        actor("sheep", (36, 606), drawing=True, material=(0.1, 0.18, 0.3)),
+        actor("stall-c", (162, 622)),
+        {"name": "sheep"},  # 絵と位置は cine.py が与える
         actor("tree-bare", (64, 572), drawing=True, wind=windy),
     ]
     walkers = (("walker-a", (96, 500)), ("walker-b", (150, 530)), ("walker-c", (200, 556)), ("walker-d", (120, 590)))
@@ -686,7 +619,8 @@ def plan():
     lights = [
         lamp("gate", (182, 512), 96, "#ffcf98", 3.4, 215),
         {"name": "chochin", "attach": {"actor": "chochin", "socket": "wick", "depth": 10},
-         "color": "#ff8a40", "power": 2.2, "range": 66, "glow": 0.25},
+         "color": "#ff8a40", "power": 2.2, "range": 66,
+         "glow": 0.0},  # 光の芯が「町」の字に重ならないようにする
         lamp("pagoda", (24, 466), 170, "#ff9a58", 3.4, 215),
         lamp("hondo", (316, 428), 52, "#ffc67a", 3.6, 140),
         lamp("cool", (296, 566), 30, "#86c4ff", 3.4, 130, 0.5),
@@ -695,13 +629,10 @@ def plan():
         lamp("left", (28, 524), 38, "#6f9cff", 2.6, 120, 0.35),
     ]
     return {
-        "size": [W, H],
-        "horizon": HORIZON,
         "hour": 23,
-        "backdrop": {"source": "art/sky.png", "distant": True, "material": [0, 1, 0]},
-        "ground": {"source": "art/ground.png", "response": "art/ground-r.png", "material": [0.55, 0.0, 1.0]},
+        "backdrop": {"distant": True, "material": [0, 1, 0]},
         "environment": {"sun_energy": 0, "sky_energy": [0.34, 0.42, 0.72], "bounces": 2, "shelter": "fixed"},
-        "interaction": {"surface": "ground", "area": [14, 486, 296, 108], "water": True, "snow": True},
+        "interaction": {"surface": "ground", "water": True, "snow": True},
         "bounce": 1.1,
         "wet": 1,
         "cover": 0,
@@ -720,8 +651,6 @@ def main():
     ART.mkdir()
     PAGODA.clear()
     SNOWY.clear()
-    sky()
-    ground()
     pagoda()
     hozomon()
     lanterns()
@@ -732,20 +661,10 @@ def main():
     stall("stall-b", "甘酒", "#d99a22", "#a8322c", 66, ink="#3a1408")
     stall("stall-c", "ベビーカステラ", "#8e1e32", "#c9382f", 92)
     noren()
-    sheep()
     tree("tree-pine", 62, 96, "pine", 3)
     tree("tree-bare", 92, 104, "bare", 8)
-    crowd("crowd-back", 58, *CROWDS["crowd-back"], clear=((0, 20),))
-    crowd("crowd-front", 26, *CROWDS["crowd-front"], clear=((100, 190), (270, 360)))
-    crowd("crowd-side", 30, *CROWDS["crowd-side"], clear=((0, 312),))       # 門の右に集まる人
     walker("walker-a", "#8a3b2c", hat=True)
     walker("walker-b", "#3d4a6e")
     walker("walker-c", "#d8cfc0", hat=True)
     walker("walker-d", "#31473a")
-    spec = plan()
-    (ROOT / "plan.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1))
-    return spec
-
-
-if __name__ == "__main__":
-    main()
+    return plan()

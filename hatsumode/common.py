@@ -1,4 +1,4 @@
-"""render.py と cine.py が共に使う、撮影の準備、音の合成、書き出し。"""
+"""撮影の準備、音の合成、書き出し。"""
 
 import json
 import math
@@ -72,9 +72,8 @@ def close_master(enc):
         sys.exit("ffmpeg failed")
 
 
-def encode_mp4(master, sound, out, crf, scale=""):
-    """scale は "幅:高さ:flags=...:" の形。空なら拡大しない。"""
-    ffmpeg("-i", master, "-i", sound, "-vf", f"scale={scale}{BT709}",
+def encode_mp4(master, sound, out, crf):
+    ffmpeg("-i", master, "-i", sound, "-vf", f"scale={BT709}",
            "-c:v", "libx264", "-preset", "slow", "-crf", crf, "-c:a", "aac", "-b:a", "160k",
            "-shortest", "-movflags", "+faststart", out)
 
