@@ -8,7 +8,7 @@
 | フォルダ | 内容 | 使い方と構成 |
 | --- | --- | --- |
 | `hatsuhi/` | 初日の出。冬山の写真を基にした 12 秒ループ。画面の上 3/4 が絵、下 1/4 が描画関数の実行トレース | [hatsuhi/README.md](hatsuhi/README.md) |
-| `hatsumode/` | 初詣の浅草寺の夜。文字なしのカメラワーク版 (20 秒) と、題字あり版 (14 秒) | [hatsumode/README.md](hatsumode/README.md) |
+| `hatsumode/` | 初詣の浅草寺の夜。文字なしのカメラワーク版 (20 秒) | [hatsumode/README.md](hatsumode/README.md) |
 
 ## 制限
 
